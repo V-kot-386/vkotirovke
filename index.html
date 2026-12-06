@@ -11,7 +11,7 @@
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23131722'/%3E%3Cpath d='M6 21l6-6 4 4 10-10' stroke='%232962ff' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='26' cy='9' r='2.5' fill='%23089981'/%3E%3C/svg%3E"
     />
     <!-- Бандл хранится зашифрованным (.enc) и подключается гейтом после расшифровки -->
-    <link rel="stylesheet" crossorigin href="./assets/index-CQHz-kba.css">
+    <link rel="stylesheet" crossorigin href="./assets/index-BGNbixWa.css">
   </head>
   <body class="bg-[#131722] text-[#d1d4dc] antialiased overflow-hidden select-none">
 
@@ -37,17 +37,26 @@
         <div style="margin-top:18px;padding-top:14px;border-top:1px solid #2a2e39;font-size:12px;line-height:1.55;color:#9598a1;">
           Хотите получить доступ к сайту? Свяжитесь с администратором:<br />
           <a href="mailto:vkotirovke@gmail.com" style="color:#2962ff;font-weight:600;text-decoration:none;">vkotirovke@gmail.com</a>
-          <div style="margin-top:8px;font-size:10px;color:#4f5665;">загрузчик: 3264e016</div>
+          <div style="margin-top:8px;font-size:10px;color:#4f5665;">загрузчик: ff9b4b19</div>
         </div>
       </div>
     </div>
     <script>
       (function () {
-        var SALT = 'MmTgFvqr40tAYtN5Kb/p5Q==';
-        var IV = 'rvaHUnOf9rUb1Gae';
+        var SALT = '/5tLGWzXsuLKRjZdMLjCRQ==';
+        var IV = 'zb/AT8C9Zl4jdTkD';
         var ITER = 310000;
-        var ENC_URL = './assets/index-KGidO9xF-3264e016.js.enc';
+        var ENC_URL = './assets/index-DWn_RGX2-ff9b4b19.js.enc';
         var KEY_STORE = 'cb_web_key_v1';
+        // Открытие с диска (file://): браузер запрещает fetch — объясняем сразу.
+        if (typeof location !== 'undefined' && location.protocol === 'file:') {
+          var fe = document.getElementById('cb-gate-err');
+          if (fe) {
+            fe.textContent = 'Файл открыт с диска — так сайт не работает. Загрузите папку на хостинг (Netlify/GitHub Pages) и открывайте по HTTPS-ссылке.';
+            fe.hidden = false;
+          }
+          return;
+        }
         var gate = document.getElementById('cb-gate');
         var input = document.getElementById('cb-gate-pass');
         var btn = document.getElementById('cb-gate-btn');
@@ -181,7 +190,7 @@
                   rejectP(e);
                   if (!submitting) {
                     busy.hidden = true;
-                    err.textContent = 'Не удалось заранее загрузить приложение — при входе попробуем снова.';
+                    err.textContent = 'Не удалось заранее загрузить приложение — при входе попробуем снова.' + (e && e.message ? ' (' + String(e.message).slice(0, 90) + ')' : '');
                     err.hidden = false;
                   }
                 }
@@ -228,7 +237,7 @@
               btnMode = 'stored';
               busy.hidden = true;
               btn.disabled = false;
-              err.textContent = 'Не удалось загрузить приложение. Нажмите «Войти», чтобы повторить.';
+              err.textContent = 'Не удалось загрузить приложение. Нажмите «Войти», чтобы повторить.' + (e && e.message ? ' (' + String(e.message).slice(0, 90) + ')' : '');
               err.hidden = false;
             }
           });
@@ -278,7 +287,8 @@
                 err.hidden = false;
               } else {
                 toInput();
-                fail('Не удалось загрузить приложение. Нажмите «Войти», чтобы повторить — пароль уже введён.');
+                var why = e && e.message ? ' (' + String(e.message).slice(0, 90) + ')' : '';
+                fail('Не удалось загрузить приложение. Нажмите «Войти», чтобы повторить — пароль уже введён.' + why);
               }
             });
         }
@@ -310,7 +320,18 @@
             return;
           }
         } catch (_) {}
-        setTimeout(function () { input.focus(); }, 100);
+        // Автофокус в песочнице превью запрещён политикой — фокус по клику.
+        gate.addEventListener('click', function (ev) {
+          if (btnMode === 'pass' && !submitting && ev.target !== btn) {
+            try { input.focus(); } catch (_) {}
+          }
+        });
+        // Enter с любого места карточки отправляет пароль (если набран).
+        document.addEventListener('keydown', function (e) {
+          if (e.key === 'Enter' && btnMode === 'pass' && !submitting && input.value && document.getElementById('cb-gate')) {
+            attempt();
+          }
+        });
       })();
     </script>
     <div id="root"></div>
