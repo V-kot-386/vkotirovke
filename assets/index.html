@@ -1,0 +1,372 @@
+<!doctype html>
+<html lang="ru" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#131722" />
+    <title>vkotirovke — Личный терминал котировок</title>
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23131722'/%3E%3Cpath d='M6 21l6-6 4 4 10-10' stroke='%232962ff' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='26' cy='9' r='2.5' fill='%23089981'/%3E%3C/svg%3E"
+    />
+    <!-- Бандл хранится зашифрованным (.enc) и подключается гейтом после расшифровки -->
+    <link rel="stylesheet" crossorigin href="./assets/index-CbBO0dx3.css">
+  </head>
+  <body class="bg-[#131722] text-[#d1d4dc] antialiased overflow-hidden select-none">
+
+    <!-- Access gate: client-side unlock of the ENCRYPTED bundle.
+         Password is never stored; only salt+iv are embedded. The app JS on
+         the server is ciphertext — removing the overlay reveals nothing. -->
+    <div id="cb-gate" style="position:fixed;inset:0;z-index:99998;background:#131722;display:flex;align-items:center;justify-content:center;padding:16px;">
+      <div style="width:100%;max-width:380px;background:#1e222d;border:1px solid #2a2e39;border-radius:14px;padding:28px 24px;box-shadow:0 24px 64px rgba(0,0,0,.5);font-family:inherit;">
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:6px;">
+          <div style="width:34px;height:34px;border-radius:8px;background:#2962ff;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:900;font-size:13px;">VK</div>
+          <div>
+            <div style="font-weight:800;font-size:16px;color:#fff;">vkotirovke</div>
+            <div style="font-size:11px;color:#787b86;">Личный терминал котировок</div>
+          </div>
+        </div>
+        <div style="margin:18px 0 6px;font-size:12px;color:#787b86;">Введите пароль доступа</div>
+        <input id="cb-gate-pass" type="password" inputmode="text" autocomplete="current-password" placeholder="Пароль"
+          style="width:100%;box-sizing:border-box;background:#131722;border:1px solid #2a2e39;border-radius:8px;padding:11px 12px;color:#d1d4dc;font-size:14px;outline:none;" />
+        <button id="cb-gate-btn" style="width:100%;margin-top:10px;background:#2962ff;color:#fff;border:0;border-radius:8px;padding:11px 12px;font-size:14px;font-weight:700;cursor:pointer;">Войти</button>
+        <div id="cb-gate-err" hidden style="margin-top:8px;font-size:12px;color:#f23645;">Неверный пароль. Попробуйте ещё раз.</div>
+        <div id="cb-gate-busy" hidden style="margin-top:8px;font-size:12px;color:#787b86;">Расшифровка…</div>
+        <div id="cb-gate-offline" hidden style="margin-top:8px;font-size:12px;color:#f59e0b;">Нет соединения — как только сеть появится, загрузка продолжится автоматически.</div>
+        <div style="margin-top:18px;padding-top:14px;border-top:1px solid #2a2e39;font-size:12px;line-height:1.55;color:#9598a1;">
+          Хотите получить доступ к сайту? Свяжитесь с администратором:<br />
+          <a href="mailto:vkotirovke@gmail.com" style="color:#2962ff;font-weight:600;text-decoration:none;">vkotirovke@gmail.com</a>
+          <div style="margin-top:8px;font-size:10px;color:#4f5665;">загрузчик: 391f1d70</div>
+        </div>
+      </div>
+    </div>
+    <script>
+      (function () {
+        var SALT = 'OR8dcDDsyRhYYS1KAn7FZQ==';
+        var IV = 'sOCxYBt+VJFJp/mt';
+        var ITER = 310000;
+        var ENC_URL = './assets/index-Bpsx3H0d-391f1d70.js.enc';
+        var KEY_STORE = 'cb_web_key_v1';
+        // Открытие с диска (file://): браузер запрещает fetch — объясняем сразу.
+        if (typeof location !== 'undefined' && location.protocol === 'file:') {
+          var fe = document.getElementById('cb-gate-err');
+          if (fe) {
+            fe.textContent = 'Файл открыт с диска — так сайт не работает. Загрузите папку на хостинг (Netlify/GitHub Pages) и открывайте по HTTPS-ссылке.';
+            fe.hidden = false;
+          }
+          return;
+        }
+        var gate = document.getElementById('cb-gate');
+        var input = document.getElementById('cb-gate-pass');
+        var btn = document.getElementById('cb-gate-btn');
+        var err = document.getElementById('cb-gate-err');
+        var busy = document.getElementById('cb-gate-busy');
+        var offline = document.getElementById('cb-gate-offline');
+        var submitting = false;
+        var authFails = 0;
+        var btnMode = 'pass'; // 'pass' — проверка пароля, 'stored' — повтор открытия сохранённым ключом
+        var lastActivity = Date.now();
+        function touch() { lastActivity = Date.now(); }
+        function b64buf(s) {
+          var bin = atob(s);
+          var u = new Uint8Array(bin.length);
+          for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+          return u;
+        }
+        function bufb64(u) {
+          var s = '';
+          for (var i = 0; i < u.length; i++) s += String.fromCharCode(u[i]);
+          return btoa(s);
+        }
+        function fail(msg) {
+          busy.hidden = true;
+          err.textContent = msg;
+          err.hidden = false;
+          input.style.borderColor = '#f23645';
+          setTimeout(function () { input.style.borderColor = '#2a2e39'; }, 1200);
+        }
+        function removeGate() {
+          if (gate && gate.parentNode) gate.parentNode.removeChild(gate);
+        }
+        function toInput() {
+          busy.hidden = true;
+          btn.disabled = false;
+          input.disabled = false;
+          submitting = false;
+          btnMode = 'pass';
+        }
+        function launchApp(plain) {
+          removeGate();
+          var blob = new Blob([new Uint8Array(plain)], { type: 'text/javascript' });
+          var s = document.createElement('script');
+          s.type = 'module';
+          s.src = URL.createObjectURL(blob);
+          document.body.appendChild(s);
+        }
+        // Бандл хранится сжатым (gzip до шифрования): распаковываем после расшифровки.
+        function gunzip(ab) {
+          if (typeof DecompressionStream === 'undefined') throw new Error('NO_GZIP');
+          var ds = new DecompressionStream('gzip');
+          return new Response(new Blob([ab]).stream().pipeThrough(ds)).arrayBuffer();
+        }
+        function isNoGzip(e) { return e && /NO_GZIP/.test(String(e.message)); }
+        function showBusy(msg) {
+          if (!document.getElementById('cb-gate')) return;
+          offline.hidden = true;
+          busy.hidden = false;
+          busy.textContent = msg;
+        }
+        function isAuthErr(e) {
+          return e && (e.name === 'OperationError' || e.name === 'DataError' || e.name === 'NotSupportedError');
+        }
+        function authFailMsg() {
+          authFails++;
+          if (authFails >= 2 && (input.value || '').length >= 12) {
+            return 'Неверный пароль. Если вы уверены в пароле — кэш страницы устарел: нажмите Ctrl+Shift+R (на телефоне — откройте сайт в приватной вкладке) и введите пароль ещё раз.';
+          }
+          return 'Неверный пароль. Попробуйте ещё раз.';
+        }
+
+        // ===== Скачивание шифробандла: стартует СРАЗУ при открытии страницы, параллельно с вводом пароля.
+        // Кэш браузера разрешён: имя файла уникально для каждой сборки, устаревшая версия невозможна.
+        // Тормозим только при реальном обрыве (нет данных 10с), а не при медленной сети — виден прогресс.
+        var dlState = null; // { promise }
+        var pendingOnlineRetry = null;
+        function startDownload() {
+          var attempts = 0;
+          var resolveP, rejectP;
+          var promise = new Promise(function (res, rej) { resolveP = res; rejectP = rej; });
+          dlState = { promise: promise };
+          function concat(chunks, total) {
+            var u = new Uint8Array(total), off = 0;
+            for (var i = 0; i < chunks.length; i++) { u.set(new Uint8Array(chunks[i]), off); off += chunks[i].length; }
+            return u.buffer;
+          }
+          function tryOnce() {
+            attempts++;
+            touch();
+            if (!navigator.onLine) {
+              busy.hidden = true;
+              offline.hidden = false;
+              pendingOnlineRetry = tryOnce;
+              return;
+            }
+            pendingOnlineRetry = null;
+            showBusy(attempts > 1 ? 'Загрузка… попытка ' + attempts + ' из 4' : 'Загрузка…');
+            var ctrl = new AbortController();
+            var settled = false;
+            var ttfbTimer = setTimeout(function () { if (!settled) ctrl.abort(); }, 15000); // нет заголовков 15с → ретрай
+            var stallTimer = ttfbTimer;
+            fetch(ENC_URL, { cache: 'default', signal: ctrl.signal })
+              .then(function (r) {
+                if (!r.ok) throw new Error('HTTP ' + r.status);
+                if (!r.body || !r.body.getReader) {
+                  return r.arrayBuffer().then(function (b) { clearTimeout(ttfbTimer); touch(); return b; });
+                }
+                var total = parseInt(r.headers.get('content-length') || '0', 10);
+                var reader = r.body.getReader();
+                var chunks = [], got = 0;
+                return reader.read().then(function pump(res) {
+                  settled = true;
+                  clearTimeout(stallTimer);
+                  touch();
+                  if (res.done) { clearTimeout(ttfbTimer); return concat(chunks, got); }
+                  chunks.push(res.value);
+                  got += res.value.length;
+                  if (total) showBusy('Загрузка… ' + Math.round((got / total) * 100) + '% (' + Math.round(got / 1024) + ' из ' + Math.round(total / 1024) + ' КБ)');
+                  stallTimer = setTimeout(function () { ctrl.abort(); }, 10000); // тишина 10с → ретрай
+                  return reader.read().then(pump);
+                });
+              })
+              .then(function (ct) { touch(); resolveP(ct); })
+              .catch(function (e) {
+                clearTimeout(ttfbTimer); clearTimeout(stallTimer);
+                if (attempts < 4) {
+                  showBusy('Связь оборвалась — повторяем (' + attempts + '/3)…');
+                  setTimeout(tryOnce, attempts === 1 ? 1200 : 2500);
+                } else {
+                  dlState = null;
+                  rejectP(e);
+                  if (!submitting) {
+                    busy.hidden = true;
+                    err.textContent = 'Не удалось заранее загрузить приложение — при входе попробуем снова.' + (e && e.message ? ' (' + String(e.message).slice(0, 90) + ')' : '');
+                    err.hidden = false;
+                  }
+                }
+              });
+          }
+          tryOnce();
+          return promise;
+        }
+        startDownload();
+
+        function openWithKey(rawKeyBuf) {
+          var p = dlState ? dlState.promise : startDownload();
+          return p.then(function (ct) {
+            showBusy('Расшифровка…');
+            return crypto.subtle.importKey('raw', rawKeyBuf, 'AES-GCM', false, ['decrypt'])
+              .then(function (k) { return crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64buf(IV) }, k, ct); });
+          }).then(function (gz) {
+            showBusy('Распаковка…');
+            return gunzip(gz);
+          }).then(launchApp);
+        }
+        function openStored() {
+          btnMode = 'stored';
+          btn.disabled = false;
+          input.disabled = true;
+          showBusy('Открытие…');
+          var saved = null;
+          try { saved = localStorage.getItem(KEY_STORE); } catch (_) {}
+          if (!saved) { toInput(); return; }
+          openWithKey(b64buf(saved)).catch(function (e) {
+            if (isNoGzip(e)) {
+              toInput();
+              fail('Браузер устарел: нет DecompressionStream. Обновите браузер или используйте другой.');
+            } else if (isAuthErr(e)) {
+              try { localStorage.removeItem(KEY_STORE); } catch (_) {}
+              toInput();
+              fail('Ключ сохранённой сессии устарел. Введите пароль ещё раз.');
+            } else if (!navigator.onLine) {
+              btnMode = 'stored';
+              busy.hidden = true;
+              offline.hidden = false;
+              btn.disabled = false;
+            } else {
+              btnMode = 'stored';
+              busy.hidden = true;
+              btn.disabled = false;
+              err.textContent = 'Не удалось загрузить приложение. Нажмите «Войти», чтобы повторить.' + (e && e.message ? ' (' + String(e.message).slice(0, 90) + ')' : '');
+              err.hidden = false;
+            }
+          });
+        }
+        function derive(pass) {
+          return crypto.subtle.importKey('raw', new TextEncoder().encode(pass), 'PBKDF2', false, ['deriveKey'])
+            .then(function (km) {
+              return crypto.subtle.deriveKey(
+                { name: 'PBKDF2', salt: b64buf(SALT), iterations: ITER, hash: 'SHA-256' },
+                km, { name: 'AES-GCM', length: 256 }, true, ['decrypt']
+              );
+            });
+        }
+        function attempt() {
+          if (btnMode === 'stored') { openStored(); return; }
+          if (submitting) return;
+          var pass = input.value || '';
+          if (!pass) { fail('Введите пароль.'); return; }
+          err.hidden = true;
+          btn.disabled = true;
+          submitting = true;
+          touch();
+          showBusy('Вывод ключа… (до пары секунд)');
+          derive(pass)
+            .then(function (k) { return crypto.subtle.exportKey('raw', k); })
+            .then(function (raw) {
+              try { localStorage.setItem(KEY_STORE, bufb64(new Uint8Array(raw))); } catch (_) {}
+              return openWithKey(new Uint8Array(raw));
+            })
+            .catch(function (e) {
+              if (isNoGzip(e)) {
+                toInput();
+                fail('Браузер устарел: нет DecompressionStream. Обновите браузер или используйте другой.');
+              } else if (isAuthErr(e)) {
+                try { localStorage.removeItem(KEY_STORE); } catch (_) {}
+                toInput();
+                fail(authFailMsg());
+              } else if (e && /HTTP 4dd/.test(String(e.message))) {
+                toInput();
+                fail('Файл приложения не найден на сервере. Обновите страницу (Ctrl+Shift+R).');
+              } else if (!navigator.onLine) {
+                submitting = false;
+                busy.hidden = true;
+                offline.hidden = false;
+                btn.disabled = false;
+                err.textContent = 'Нет соединения. Когда связь появится — нажмите «Войти», пароль сохранён.';
+                err.hidden = false;
+              } else {
+                toInput();
+                var why = e && e.message ? ' (' + String(e.message).slice(0, 90) + ')' : '';
+                fail('Не удалось загрузить приложение. Нажмите «Войти», чтобы повторить — пароль уже введён.' + why);
+              }
+            });
+        }
+        btn.addEventListener('click', attempt);
+        input.addEventListener('keydown', function (e) { if (e.key === 'Enter') attempt(); });
+        window.addEventListener('online', function () {
+          touch();
+          var f = pendingOnlineRetry;
+          pendingOnlineRetry = null;
+          if (f) { f(); return; }
+          var saved = null;
+          try { saved = localStorage.getItem(KEY_STORE); } catch (_) {}
+          if (saved && document.getElementById('cb-gate') && offline && !offline.hidden && btnMode !== 'pass') {
+            openStored();
+          }
+        });
+        // Watchdog: 60с без единого события при активном процессе — диагностика вместо вечного ожидания.
+        setInterval(function () {
+          if (document.getElementById('cb-gate') && !busy.hidden && Date.now() - lastActivity > 60000) {
+            fail('Долгая задержка. Сделайте жёсткое обновление страницы: Ctrl+Shift+R (на телефоне — приватная вкладка).');
+          }
+        }, 5000);
+
+        // Remembered device: ключ уже в localStorage — открываем без ввода пароля.
+        try {
+          var saved = localStorage.getItem(KEY_STORE);
+          if (saved) {
+            openStored();
+            return;
+          }
+        } catch (_) {}
+        // Автофокус в песочнице превью запрещён политикой — фокус по клику.
+        gate.addEventListener('click', function (ev) {
+          if (btnMode === 'pass' && !submitting && ev.target !== btn) {
+            try { input.focus(); } catch (_) {}
+          }
+        });
+        // Enter с любого места карточки отправляет пароль (если набран).
+        document.addEventListener('keydown', function (e) {
+          if (e.key === 'Enter' && btnMode === 'pass' && !submitting && input.value && document.getElementById('cb-gate')) {
+            attempt();
+          }
+        });
+      })();
+    </script>
+    <div id="root"></div>
+    <script>
+      // Boot error reporter: instead of a white screen, any startup JS error
+      // (failed bundle load, runtime crash, storage access denial) is shown
+      // as readable text so it can be reported and diagnosed.
+      (function () {
+        var shown = false;
+        var show = function (title, detail) {
+          if (shown) return;
+          shown = true;
+          var box = document.createElement('div');
+          box.setAttribute('style', 'position:fixed;inset:0;z-index:99997;background:#131722;color:#d1d4dc;font:14px/1.5 monospace;padding:24px;overflow:auto;');
+          box.innerHTML =
+            '<div style="color:#f23645;font-weight:bold;margin-bottom:8px">vkotirovke: ошибка запуска</div>' +
+            '<div style="margin-bottom:12px;color:#9598a1">' + title + '</div>' +
+            '<pre style="white-space:pre-wrap;color:#d1d4dc;border:1px solid #2a2e39;padding:12px;border-radius:8px"></pre>';
+          box.querySelector('pre').textContent = detail || '(без деталей)';
+          document.body.appendChild(box);
+        };
+        window.addEventListener('error', function (e) {
+          var msg = e.message || '';
+          var src = e.filename ? (e.filename.split('/').pop() + ':' + e.lineno) : '';
+          if (e.target && e.target.tagName === 'SCRIPT') {
+            show('Не удалось загрузить скрипт (возможно, устаревший кэш страницы — сделайте жёсткое обновление Ctrl+Shift+R).', src + ' ' + msg);
+          } else {
+            show('Ошибка JavaScript при запуске.', (src ? src + '\n' : '') + msg + (e.error && e.error.stack ? '\n' + e.error.stack : ''));
+          }
+        }, true);
+        window.addEventListener('unhandledrejection', function (e) {
+          var r = e.reason;
+          show('Необработанная ошибка промиса при запуске.', String(r && r.stack ? r.stack : r));
+        });
+      })();
+    </script>
+  </body>
+</html>
